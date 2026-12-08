@@ -1,0 +1,319 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { requireWorkspaceContext } from "@/lib/workspace-context";
+import { parseMinorUnits } from "@/lib/finance/money";
+
+export async function createFinancialAccountAction(formData: FormData) {
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(80),
+    accountType: z.enum(["cash", "bank", "mobile_wallet", "savings", "other"]),
+    currency: z.string().trim().regex(/^[A-Za-z]{3}$/),
+    openingBalance: z.string().trim().min(1).max(30),
+    institutionName: z.string().trim().max(100).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=account-details");
+
+  const currency = parsed.data.currency.toUpperCase();
+  let openingBalanceMinor: number | null;
+  try {
+    openingBalanceMinor = parseMinorUnits(parsed.data.openingBalance, currency, true);
+  } catch {
+    openingBalanceMinor = null;
+  }
+  if (openingBalanceMinor === null) redirect("/finance?error=account-amount");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { error } = await supabase.from("financial_accounts").insert({
+    workspace_id: workspaceId,
+    name: parsed.data.name,
+    account_type: parsed.data.accountType,
+    currency,
+    opening_balance_minor: openingBalanceMinor,
+    institution_name: parsed.data.institutionName || null,
+  });
+  if (error) redirect("/finance?error=account-save");
+  revalidatePath("/finance");
+  revalidatePath("/dashboard");
+  redirect("/finance?account-created=1");
+}
+
+export async function createBudgetAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    name: z.string().trim().min(2).max(100),
+    categoryId: z.uuid(),
+    amount: z.string().trim().min(1).max(30),
+    currency: z.string().trim().regex(/^[A-Za-z]{3}$/),
+    period: z.enum(["daily", "weekly", "monthly", "quarterly", "yearly", "custom"]),
+    startsOn: z.iso.date(),
+    endsOn: z.union([z.iso.date(), z.literal("")]).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=budget-details");
+
+  const currency = parsed.data.currency.toUpperCase();
+  let amountMinor: number | null;
+  try { amountMinor = parseMinorUnits(parsed.data.amount, currency); } catch { amountMinor = null; }
+  if (amountMinor === null) redirect("/finance?error=budget-amount");
+  if (parsed.data.period === "custom" && !parsed.data.endsOn) redirect("/finance?error=budget-dates");
+  if (parsed.data.endsOn && parsed.data.endsOn < parsed.data.startsOn) redirect("/finance?error=budget-dates");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { error } = await supabase.rpc("create_budget", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_name: parsed.data.name,
+    target_category: parsed.data.categoryId,
+    target_amount_minor: amountMinor,
+    target_currency: currency,
+    target_period: parsed.data.period,
+    target_starts_on: parsed.data.startsOn,
+    target_ends_on: parsed.data.endsOn || null,
+  });
+  if (error) redirect("/finance?error=budget-save");
+  revalidatePath("/finance");
+  redirect("/finance?budget-created=1");
+}
+
+export async function createSavingsGoalAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    title: z.string().trim().min(2).max(120),
+    description: z.string().trim().max(2000).default(""),
+    targetAmount: z.string().trim().min(1).max(30),
+    targetAccount: z.uuid(),
+    deadline: z.union([z.iso.date(), z.literal("")]).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=savings-details");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { data: targetAccount } = await supabase.from("financial_accounts").select("currency")
+    .eq("id", parsed.data.targetAccount).eq("workspace_id", workspaceId).eq("is_active", true).eq("account_type", "savings").maybeSingle();
+  if (!targetAccount) redirect("/finance?error=savings-save");
+  const currency = targetAccount.currency.trim();
+  let targetAmountMinor: number | null;
+  try { targetAmountMinor = parseMinorUnits(parsed.data.targetAmount, currency); } catch { targetAmountMinor = null; }
+  if (targetAmountMinor === null) redirect("/finance?error=savings-amount");
+
+  const { error } = await supabase.rpc("create_savings_goal", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_title: parsed.data.title,
+    target_description: parsed.data.description,
+    target_amount_minor: targetAmountMinor,
+    target_currency: currency,
+    target_account: parsed.data.targetAccount,
+    target_deadline: parsed.data.deadline || null,
+  });
+  if (error) redirect("/finance?error=savings-save");
+  revalidatePath("/finance");
+  redirect("/finance?savings-created=1");
+}
+
+export async function recordSavingsContributionAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    goalId: z.uuid(),
+    sourceAccount: z.uuid(),
+    amount: z.string().trim().min(1).max(30),
+    contributedOn: z.iso.date(),
+    note: z.string().trim().max(500).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=contribution-details");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const [{ data: goal }, { data: source }] = await Promise.all([
+    supabase.from("savings_goals").select("currency,target_account_id").eq("id", parsed.data.goalId).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle(),
+    supabase.from("financial_accounts").select("id").eq("id", parsed.data.sourceAccount).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle(),
+  ]);
+  if (!goal || !source || goal.target_account_id === source.id) redirect("/finance?error=contribution-account");
+
+  let amountMinor: number | null;
+  try { amountMinor = parseMinorUnits(parsed.data.amount, goal.currency.trim()); } catch { amountMinor = null; }
+  if (amountMinor === null) redirect("/finance?error=contribution-amount");
+
+  const { error } = await supabase.rpc("record_savings_contribution", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_goal: parsed.data.goalId,
+    source_account: parsed.data.sourceAccount,
+    target_amount_minor: amountMinor,
+    target_contributed_on: parsed.data.contributedOn,
+    target_note: parsed.data.note,
+  });
+  if (error) redirect("/finance?error=contribution-save");
+  revalidatePath("/finance");
+  revalidatePath("/dashboard");
+  redirect("/finance?contributed=1");
+}
+
+export async function createDebtAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    name: z.string().trim().min(2).max(120),
+    counterparty: z.string().trim().max(120).default(""),
+    direction: z.enum(["payable", "receivable"]),
+    originalAmount: z.string().trim().min(1).max(30),
+    currency: z.string().trim().regex(/^[A-Za-z]{3}$/),
+    annualInterestRate: z.coerce.number().min(0).max(100),
+    startsOn: z.iso.date(),
+    dueOn: z.union([z.iso.date(), z.literal("")]).default(""),
+    notes: z.string().trim().max(2000).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=debt-details");
+
+  const currency = parsed.data.currency.toUpperCase();
+  let originalAmountMinor: number | null;
+  try { originalAmountMinor = parseMinorUnits(parsed.data.originalAmount, currency); } catch { originalAmountMinor = null; }
+  if (originalAmountMinor === null) redirect("/finance?error=debt-amount");
+  if (parsed.data.dueOn && parsed.data.dueOn < parsed.data.startsOn) redirect("/finance?error=debt-dates");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { error } = await supabase.rpc("create_debt", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_name: parsed.data.name,
+    target_counterparty: parsed.data.counterparty,
+    target_direction: parsed.data.direction,
+    target_amount_minor: originalAmountMinor,
+    target_currency: currency,
+    target_interest_rate: parsed.data.annualInterestRate,
+    target_starts_on: parsed.data.startsOn,
+    target_due_on: parsed.data.dueOn || null,
+    target_notes: parsed.data.notes,
+  });
+  if (error) redirect("/finance?error=debt-save");
+  revalidatePath("/finance");
+  revalidatePath("/dashboard");
+  redirect("/finance?debt-created=1");
+}
+
+export async function recordDebtPaymentAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    debtId: z.uuid(),
+    sourceAccount: z.uuid(),
+    principalAmount: z.string().trim().min(1).max(30),
+    interestAmount: z.string().trim().min(1).max(30),
+    interestCategory: z.union([z.uuid(), z.literal("")]).default(""),
+    paidOn: z.iso.date(),
+    note: z.string().trim().max(500).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=debt-payment-details");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { data: debt } = await supabase.from("debts").select("currency,direction")
+    .eq("id", parsed.data.debtId).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle();
+  if (!debt) redirect("/finance?error=debt-select");
+
+  let principalMinor: number | null;
+  let interestMinor: number | null;
+  try {
+    principalMinor = parseMinorUnits(parsed.data.principalAmount, debt.currency.trim(), true);
+    interestMinor = parseMinorUnits(parsed.data.interestAmount, debt.currency.trim(), true);
+  } catch {
+    principalMinor = null;
+    interestMinor = null;
+  }
+  if (principalMinor === null || interestMinor === null || principalMinor + interestMinor === 0) {
+    redirect("/finance?error=debt-payment-amount");
+  }
+  if (interestMinor > 0 && !parsed.data.interestCategory) redirect("/finance?error=debt-interest-category");
+
+  const { error } = await supabase.rpc("record_debt_payment", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_debt: parsed.data.debtId,
+    source_account: parsed.data.sourceAccount,
+    target_principal_minor: principalMinor,
+    target_interest_minor: interestMinor,
+    target_interest_category: interestMinor > 0 ? parsed.data.interestCategory : null,
+    target_paid_on: parsed.data.paidOn,
+    target_note: parsed.data.note,
+  });
+  if (error) redirect("/finance?error=debt-payment-save");
+  revalidatePath("/finance");
+  revalidatePath("/dashboard");
+  redirect("/finance?debt-payment-recorded=1");
+}
+
+export async function recordFinancialTransactionAction(formData: FormData) {
+  const parsed = z.object({
+    requestKey: z.uuid(),
+    transactionType: z.enum(["income", "expense", "transfer"]),
+    sourceAccountId: z.uuid(),
+    destinationAccountId: z.union([z.uuid(), z.literal("")]).default(""),
+    categoryId: z.union([z.uuid(), z.literal("")]).default(""),
+    amount: z.string().trim().min(1).max(30),
+    occurredOn: z.iso.date(),
+    description: z.string().trim().min(2).max(160),
+    notes: z.string().trim().max(2000).default(""),
+    reference: z.string().trim().max(120).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance?error=transaction-details");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { data: sourceAccount } = await supabase.from("financial_accounts")
+    .select("id,currency").eq("id", parsed.data.sourceAccountId).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle();
+  if (!sourceAccount) redirect("/finance?error=account-select");
+
+  let amountMinor: number | null;
+  try {
+    amountMinor = parseMinorUnits(parsed.data.amount, sourceAccount.currency.trim(), false);
+  } catch {
+    amountMinor = null;
+  }
+  if (amountMinor === null) redirect("/finance?error=transaction-amount");
+
+  const transactionType = parsed.data.transactionType;
+  const destinationAccountId = transactionType === "transfer" ? parsed.data.destinationAccountId || null : null;
+  const categoryId = transactionType === "transfer" ? null : parsed.data.categoryId || null;
+  if (transactionType === "transfer" && !destinationAccountId) redirect("/finance?error=destination");
+  if (transactionType !== "transfer" && !categoryId) redirect("/finance?error=category");
+
+  const { error } = await supabase.rpc("record_financial_transaction", {
+    target_workspace: workspaceId,
+    request_key: parsed.data.requestKey,
+    target_type: transactionType,
+    source_account: parsed.data.sourceAccountId,
+    target_amount_minor: amountMinor,
+    target_category: categoryId,
+    target_destination: destinationAccountId,
+    target_occurred_on: parsed.data.occurredOn,
+    target_description: parsed.data.description,
+    target_notes: parsed.data.notes,
+    target_reference: parsed.data.reference,
+  });
+  if (error) redirect("/finance?error=transaction-save");
+
+  revalidatePath("/finance");
+  revalidatePath("/dashboard");
+  redirect("/finance?transaction-recorded=1");
+}
+
+export async function reverseFinancialTransactionAction(formData: FormData) {
+  const parsed = z.object({
+    transactionId: z.uuid(),
+    requestKey: z.uuid(),
+    occurredOn: z.iso.date(),
+    notes: z.string().trim().max(2000).default(""),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance/transactions?error=invalid");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { error } = await supabase.rpc("reverse_financial_transaction", {
+    target_workspace: workspaceId,
+    target_transaction: parsed.data.transactionId,
+    target_request_key: parsed.data.requestKey,
+    target_occurred_on: parsed.data.occurredOn,
+    target_notes: parsed.data.notes,
+  });
+  if (error) redirect("/finance/transactions?error=reverse");
+  revalidatePath("/finance");
+  revalidatePath("/finance/transactions");
+  revalidatePath("/reports");
+  revalidatePath("/dashboard");
+  redirect("/finance/transactions?reversed=1");
+}

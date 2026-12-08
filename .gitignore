@@ -1,0 +1,10 @@
+node_modules/
+.npm-cache/
+.next/
+out/
+build/
+coverage/
+.env*
+!.env.example
+supabase/.temp/
+*.tsbuildinfo

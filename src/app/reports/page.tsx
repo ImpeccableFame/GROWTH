@@ -1,0 +1,48 @@
+import Link from "next/link";
+import { BarChart3, CalendarRange, Wallet } from "lucide-react";
+import { DataLoadNotice } from "@/components/data-load-notice";
+import { WorkspaceHeader } from "@/components/workspace-header";
+import { getActiveAnnualPlan, requireWorkspaceContext } from "@/lib/workspace-context";
+import { moneyFromMinor } from "@/lib/finance/money";
+
+export const dynamic = "force-dynamic";
+type Params = Promise<{ year?: string }>;
+const monthFormatter = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });
+
+export default async function ReportsPage({ searchParams }: { searchParams: Params }) {
+  const params = await searchParams;
+  const { supabase, workspaceId, userId } = await requireWorkspaceContext();
+  const chosenYear = Number(params.year);
+  const year = Number.isInteger(chosenYear) && chosenYear >= 2000 && chosenYear <= 2200 ? chosenYear : new Date().getFullYear();
+  const [{ data: profile, error: profileError }, { data: prefs, error: prefsError }, { data: workspace, error: workspaceError }, planResult] = await Promise.all([
+    supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle(),
+    supabase.from("user_preferences").select("currency").eq("user_id", userId).eq("workspace_id", workspaceId).maybeSingle(),
+    supabase.from("workspaces").select("default_currency").eq("id", workspaceId).maybeSingle(),
+    getActiveAnnualPlan(supabase, workspaceId),
+  ]);
+  const currency = (prefs?.currency ?? workspace?.default_currency ?? "NGN").trim();
+  const start = `${year}-01-01`, end = `${year}-12-31`;
+  const [{ data: cashflow, error: cashflowError }, { data: categories, error: categoriesError }, { data: goals, error: goalsError }, { data: logs, error: logsError }, { data: achievements, error: achievementsError }, { data: reviews, error: reviewsError }] = await Promise.all([
+    supabase.rpc("financial_cashflow_by_month", { target_workspace: workspaceId, target_year: year, target_currency: currency }),
+    supabase.rpc("financial_spending_by_category", { target_workspace: workspaceId, target_start: start, target_end: end, target_currency: currency }),
+    planResult.data ? supabase.from("goals").select("id,title,status,pillar_id").eq("workspace_id", workspaceId).eq("annual_plan_id", planResult.data.id).is("archived_at", null) : Promise.resolve({ data: [], error: null }),
+    planResult.data ? supabase.from("habit_logs").select("id,completed").eq("workspace_id", workspaceId).gte("logged_for", start).lte("logged_for", end) : Promise.resolve({ data: [], error: null }),
+    supabase.from("achievements").select("id,title,achieved_on").eq("workspace_id", workspaceId).gte("achieved_on", start).lte("achieved_on", end),
+    supabase.from("reviews").select("id,period_start,review_type,accomplishments").eq("workspace_id", workspaceId).eq("owner_id", userId).gte("period_start", start).lte("period_start", end).order("period_start", { ascending: false }),
+  ]);
+  const dataError = Boolean(profileError || prefsError || workspaceError || planResult.error || cashflowError || categoriesError || goalsError || logsError || achievementsError || reviewsError);
+  const incomes = (cashflow ?? []).reduce((sum, item) => sum + Number(item.income_minor), 0);
+  const expenses = (cashflow ?? []).reduce((sum, item) => sum + Number(item.expense_minor), 0);
+  const maxSpend = Math.max(1, ...(categories ?? []).filter((item) => item.category_type === "expense").map((item) => Math.abs(Number(item.amount_minor))));
+  return <main className="min-h-screen bg-[var(--background)] px-5 py-7 sm:px-10 lg:px-14"><div className="mx-auto max-w-6xl">
+    <WorkspaceHeader displayName={profile?.display_name}/>{dataError && <DataLoadNotice className="mt-5"/>}
+    <section className="mt-9 flex flex-wrap items-end justify-between gap-4"><div><p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.19em] text-[#8b7137]"><BarChart3 size={15}/> Your saved activity</p><h1 className="mt-2 font-serif text-4xl tracking-[-.04em] text-[var(--forest)]">Year in view</h1><p className="mt-2 text-sm text-[var(--muted)]">A summary of recorded financial and personal progress.</p></div><form method="get" className="flex items-end gap-2"><label className="text-xs font-medium">Year<select name="year" defaultValue={year} className="form-input">{Array.from({ length: 9 }, (_, index) => new Date().getFullYear() - 4 + index).map((item) => <option key={item}>{item}</option>)}</select></label><button className="min-h-11 rounded-xl border border-[var(--line)] bg-[var(--paper)] px-4 text-sm">View</button></form></section>
+    <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Income recorded" value={moneyFromMinor(incomes, currency)}/><Metric label="Expenses recorded" value={moneyFromMinor(expenses, currency)}/><Metric label="Goals completed" value={`${(goals ?? []).filter((goal) => goal.status === "completed").length} / ${(goals ?? []).length}`}/><Metric label="Habit check-ins" value={`${(logs ?? []).filter((log) => log.completed).length} / ${(logs ?? []).length}`}/></section>
+    <div className="mt-5 grid gap-5 xl:grid-cols-2"><section className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><h2 className="flex items-center gap-2 font-serif text-2xl text-[var(--forest)]"><Wallet size={19}/> Monthly cash flow</h2><p className="mt-1 text-xs text-[var(--muted)]">{year} · {currency} · based on your saved ledger entries</p><div className="mt-5 space-y-3">{(cashflow ?? []).map((item) => { const inc = Number(item.income_minor), exp = Number(item.expense_minor); return <div key={item.month_start} className="grid grid-cols-[42px_1fr_auto] items-center gap-2 text-xs"><span className="text-[var(--muted)]">{monthFormatter.format(new Date(`${item.month_start}T00:00:00Z`))}</span><div aria-label={`Income ${moneyFromMinor(inc, currency)}, expenses ${moneyFromMinor(exp, currency)}`} className="flex h-2 overflow-hidden rounded-full bg-[#f1e7e1]"><span style={{ width: `${Math.min(100, inc / Math.max(inc, exp, 1) * 100)}%` }} className="bg-[var(--forest)]"/><span style={{ width: `${Math.min(100, exp / Math.max(inc, exp, 1) * 100)}%` }} className="bg-[#d3a178]"/></div><span className="min-w-24 text-right tabular-nums">{moneyFromMinor(Number(item.net_minor), currency)}</span></div>; })}</div><div className="mt-4 flex gap-4 text-xs text-[var(--muted)]"><span>● Income</span><span className="text-[#b37f59]">● Expenses</span></div><Link href="/finance/transactions" className="mt-5 inline-block text-sm font-medium text-[var(--forest)] underline underline-offset-4">Browse transaction history</Link></section>
+    <section className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><h2 className="font-serif text-2xl text-[var(--forest)]">Spending by category</h2><p className="mt-1 text-xs text-[var(--muted)]">Expenses and income recorded in {currency} for {year}.</p>{(categories ?? []).length ? <ul className="mt-5 space-y-4">{(categories ?? []).map((item) => { const amount = Number(item.amount_minor), expense = item.category_type === "expense"; return <li key={`${item.category_id}-${item.category_type}`}><div className="mb-1 flex justify-between gap-3 text-sm"><span>{item.category_name}{!expense && <span className="ml-2 text-xs text-[var(--muted)]">income</span>}</span><span className="tabular-nums">{moneyFromMinor(amount, currency)}</span></div><div className="h-2 rounded-full bg-[#f1eee7]"><div className="h-2 rounded-full" style={{ width: `${Math.max(2, Math.abs(amount) / maxSpend * 100)}%`, backgroundColor: item.color || "#173c2a" }}/></div></li>; })}</ul> : <p className="mt-5 rounded-xl bg-[var(--background)] p-4 text-sm text-[var(--muted)]">No categorized transactions recorded for this year yet.</p>}</section>
+    <section className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><h2 className="font-serif text-2xl text-[var(--forest)]">Personal growth</h2><p className="mt-1 text-xs text-[var(--muted)]">{planResult.data?.title ?? "No active annual plan"}</p><div className="mt-5 grid grid-cols-2 gap-3"><Metric label="Achievements" value={String(achievements?.length ?? 0)}/><Metric label="Reflections saved" value={String(reviews?.length ?? 0)}/></div><ul className="mt-4 divide-y divide-[var(--line)]">{(achievements ?? []).slice(0, 6).map((item) => <li key={item.id} className="py-3"><p className="text-sm font-medium">{item.title}</p><time className="text-xs text-[var(--muted)]">{item.achieved_on}</time></li>)}</ul><Link href="/reviews" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[var(--forest)]">Write a reflection <CalendarRange size={15}/></Link></section>
+    <section className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><h2 className="font-serif text-2xl text-[var(--forest)]">Saved reflections</h2>{(reviews ?? []).length ? <ul className="mt-3 divide-y divide-[var(--line)]">{(reviews ?? []).slice(0, 6).map((review) => <li key={review.id} className="py-3"><p className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">{review.review_type} · {review.period_start}</p><p className="mt-1 line-clamp-3 text-sm">{review.accomplishments}</p></li>)}</ul> : <p className="mt-4 text-sm text-[var(--muted)]">Your saved reviews will appear here.</p>}</section></div>
+  </div></main>;
+}
+
+function Metric({ label, value }: { label: string; value: string }) { return <article className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-2 font-serif text-xl text-[var(--forest)]">{value}</p></article>; }
