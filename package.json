@@ -36,7 +36,6 @@
     "@types/web-push": "^3.6.4",
     "eslint": "^9.35.0",
     "eslint-config-next": "^16.4.6",
-    "lightningcss-win32-x64-msvc": "^1.33.0",
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.2"
   }
