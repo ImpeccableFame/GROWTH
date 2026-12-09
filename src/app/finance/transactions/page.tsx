@@ -11,7 +11,7 @@ import { moneyFromMinor } from "@/lib/finance/money";
 
 export const dynamic = "force-dynamic";
 const pageSize = 25;
-type TransactionParams = Promise<{ q?: string; type?: string; account?: string; from?: string; to?: string; page?: string; reversed?: string; recorded?: string; "account-created"?: string; "account-removed"?: string; "category-created"?: string; error?: string }>;
+type TransactionParams = Promise<{ q?: string; type?: string; account?: string; from?: string; to?: string; page?: string; reversed?: string; recorded?: string; "account-created"?: string; "account-removed"?: string; "category-created"?: string; error?: string; code?: string }>;
 
 function isDate(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -94,7 +94,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     {params["account-created"]&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Account created. You can now record activity against it.</p>}
     {params["account-removed"]==="deleted"&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Unused account permanently deleted.</p>}
     {params["account-removed"]==="archived"&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Account removed from active use. Its transaction history is preserved, and any savings plan linked to it has been paused.</p>}
-    {params.error && <p role="alert" className="mt-5 rounded-xl border border-[#efdbd5] bg-[#fff5f2] px-4 py-3 text-[14px] text-[#8a382e]">{errorMessages[params.error] ?? errorMessages.reverse}</p>}
+    {params.error && <p role="alert" className="mt-5 rounded-xl border border-[#efdbd5] bg-[#fff5f2] px-4 py-3 text-[14px] text-[#8a382e]">{errorMessages[params.error] ?? errorMessages.reverse}{params.code&&<span className="ml-1">Database code: {params.code.slice(0,20)}.</span>}</p>}
     <section className="mt-9"><p className="text-[12px] font-semibold uppercase tracking-[.19em] text-[#8b7137]">Record it while it’s fresh</p><h1 className="mt-2 font-serif text-[34px] font-normal tracking-[-.04em] text-[var(--forest)] sm:text-[40px]">Transactions</h1><p className="mt-2 text-[15px] text-[var(--muted)]">Add income and expenses quickly. Savings movements are recorded from Savings as transfers.</p></section>
     <FinanceNavigation current="/finance/transactions"/>
     {params["recorded"]&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Transaction saved. Finance summaries and budgets are updated.</p>}

@@ -140,7 +140,7 @@ export async function createSavingsGoalAction(formData: FormData) {
     });
     if (error.code === "PGRST202" || error.code === "42883") redirect("/finance/savings?error=savings-migration");
     if (error.code === "42501") redirect("/finance/savings?error=savings-permission");
-    redirect("/finance/savings?error=savings-save");
+    redirect(`/finance/savings?error=savings-save&code=${encodeURIComponent(error.code || "unknown")}`);
   }
   revalidatePath("/finance");
   revalidatePath("/finance/savings");
@@ -362,7 +362,7 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     if (error.message.toLowerCase().includes("category")) redirect("/finance/transactions?error=finance-category");
     if (error.message.toLowerCase().includes("account")) redirect("/finance/transactions?error=finance-account");
     if (error.message.toLowerCase().includes("amount")) redirect("/finance/transactions?error=finance-amount");
-    redirect("/finance/transactions?error=transaction-save");
+    redirect(`/finance/transactions?error=transaction-save&code=${encodeURIComponent(error.code || "unknown")}`);
   }
 
   revalidatePath("/finance");
