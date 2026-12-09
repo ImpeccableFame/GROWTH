@@ -319,7 +319,15 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     target_notes: parsed.data.notes,
     target_reference: parsed.data.reference,
   });
-  if (error) redirect("/finance/transactions?error=transaction-save");
+  if (error) {
+    console.error("[finance] record_financial_transaction failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    redirect("/finance/transactions?error=transaction-save");
+  }
 
   revalidatePath("/finance");
   revalidatePath("/finance/transactions");
