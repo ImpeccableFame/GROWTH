@@ -120,35 +120,27 @@ The calendar brings together personal events, task due dates, goal deadlines, an
 
 ## Finance
 
-Finance is a manual personal ledger. It does not connect to your bank or import transactions automatically. Enter records yourself so balances, budgets, and reports reflect your actual entries.
+Finance has four sections: **Overview**, **Transactions**, **Budgets**, and **Savings**. It is a manual personal finance tracker: it does not connect to your bank or import activity automatically. Enter real records so the summaries reflect your money.
 
-### Start with accounts
+### Overview
 
-In **Add an account**, enter a name, account type, currency, and opening balance. Add each bank account, wallet, cash balance, or savings account you want to track. The opening balance should be the amount already in that account when you begin using GROWTH.
+Choose a month to see income, expenses, available account balance, savings balance, and budget remaining. The donut chart shows each expense category’s share; tap a category to highlight its amount and percentage. The insights compare this month’s spending with last month and calculate expense, savings, and budget percentages from saved records. With no income or expenses, percentages safely show as zero or a prompt to add records.
 
-### Record income, expenses, and transfers
+### Transactions
 
-In **Record activity**:
+First choose **Add an account** and enter its name, type, currency, and opening balance. The opening balance is the amount already in the account when you begin tracking. Create any categories you need using **Create a category**.
 
-1. Choose **Income**, **Expense**, or **Transfer**.
-2. Select the source account. For a transfer, select the destination account too.
-3. Choose a category for income or expenses. Transfers do not need a category.
-4. Enter the amount, date, and a clear description. Notes and references are optional.
-5. Select **Save transaction**.
+To record activity, select **Income** or **Expense**, choose a matching category and account, enter the amount, date, and description, then save. Transfers into a savings goal are recorded from the Savings section; they do not count as expenses. The transaction list can be filtered by description, type, account, and date. If a normal transaction is wrong, choose **Correct this transaction**. GROWTH keeps the original record and adds a reversing entry; then record the corrected activity. Linked savings and debt entries must be corrected from their own records.
 
-Transfers move money between your accounts and are not counted as income or expenses. Keep the transaction’s currency consistent with the account. GROWTH does not convert between currencies automatically.
+Each account balance is calculated from its opening balance and signed ledger activity. Amounts are stored in the smallest currency unit. GROWTH does not convert between currencies automatically.
 
-### Budgets, savings, and debts
+### Budgets
 
-- **Budgets:** choose an expense category, amount, currency, period, and start date. Spending progress is calculated from expense records in that category. A budget does not create or record expenses for you.
-- **Savings goals:** choose a savings account and target amount. Use **Add a contribution** to move a recorded amount from another account into savings; this is recorded as a transfer.
-- **Debts:** record money you borrowed (**I owe**) or lent (**owed to me**). When recording a repayment or collection, enter principal and interest separately. Interest is recorded when you enter a payment; it is not calculated or accrued automatically.
+Choose a month, then add a monthly limit for an expense category. GROWTH compares it with that category’s actual ledger expenses and shows the amount spent, amount remaining, and percentage used. The bar changes as you approach or pass the limit. Use **Reuse last month** to start with a previous category amount; change the amount before saving if needed. Reversals reduce spending in the original category, and savings transfers are excluded.
 
-The overview includes monthly income and expenses, account balances, amounts owed, budgets, savings progress, debts, and recent activity. These totals depend on the records you enter.
+### Savings
 
-### Transactions and corrections
-
-Open **Transactions** to search and filter your history by description, type, account, or date range. If an ordinary transaction is wrong, choose **Correct this transaction** and record a reversal with its date and optional reason. The original stays in history; then enter the corrected transaction from **Finance**. Correct debt payments or savings contributions from their linked records so those balances remain consistent.
+Create a savings account, then create a goal with its name, target amount, target date, and weekly or monthly contribution rhythm. GROWTH uses the dedicated account’s actual balance to calculate progress and the amount left. It estimates the contribution needed per week or month to reach the target and compares progress with the elapsed time. Select **Add a contribution** to move money from another account into the goal account. A contribution is a transfer, so it is not treated as an ordinary expense.
 
 ## Reports
 
@@ -164,7 +156,7 @@ The activity snapshot is taken from your saved records when you save the review.
 
 The **Notifications** inbox shows upcoming task and calendar reminders. New items have a **New** marker. Choose **Open** to go to the related section, **Mark read** for one reminder, or **Mark all read** to clear the unread count. The unread number also appears beside Notifications in the navigation.
 
-Phone push notifications are enabled separately for each device from **Settings → Phone notifications**. The browser must support push and have permission. On iPhone or iPad, add GROWTH to the Home Screen first; Android and supported desktop browsers do not need that iPhone-specific step. If the control says VAPID keys are not configured, phone push setup is still required by the app administrator. The in-app inbox is separate from the phone permission.
+Phone push notifications are enabled separately for each device from **Settings → Phone notifications**. The browser must support push and have permission. On iPhone or iPad, add GROWTH to the Home Screen first; Android and supported desktop browsers do not need that iPhone-specific step. Once enabled, use **Send test notification** to check delivery to that device. Scheduled task and calendar reminders are checked daily by the production deployment. If VAPID keys or scheduled delivery settings are missing, the settings page explains what the app administrator needs to configure. The in-app inbox continues to work separately.
 
 ## Settings and your data
 

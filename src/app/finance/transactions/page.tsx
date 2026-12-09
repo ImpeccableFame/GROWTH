@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { reverseFinancialTransactionAction } from "@/app/actions/finance";
+import { createFinancialAccountAction, createFinancialCategoryAction, recordFinancialTransactionAction } from "@/app/actions/finance";
 import { DataLoadNotice } from "@/components/data-load-notice";
+import { FinanceNavigation } from "@/components/finance-navigation";
 import { WorkspaceHeader } from "@/components/workspace-header";
 import { localDateInTimezone, requireWorkspaceContext } from "@/lib/workspace-context";
 import { moneyFromMinor } from "@/lib/finance/money";
 
 export const dynamic = "force-dynamic";
 const pageSize = 25;
-type TransactionParams = Promise<{ q?: string; type?: string; account?: string; from?: string; to?: string; page?: string; reversed?: string; error?: string }>;
+type TransactionParams = Promise<{ q?: string; type?: string; account?: string; from?: string; to?: string; page?: string; reversed?: string; recorded?: string; "account-created"?: string; "category-created"?: string; error?: string }>;
 
 function isDate(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -20,15 +22,17 @@ function isDate(value?: string) {
 export default async function TransactionsPage({ searchParams }: { searchParams: TransactionParams }) {
   const params = await searchParams;
   const { supabase, workspaceId } = await requireWorkspaceContext();
-  const [{ data: profile, error: profileError }, { data: accounts, error: accountError }, { data: categories, error: categoryError }, { data: workspace, error: workspaceError }, { data: preferences, error: preferenceError }] = await Promise.all([
+  const [{ data: profile, error: profileError }, { data: accounts, error: accountError }, { data: categories, error: categoryError }, { data: workspace, error: workspaceError }, { data: preferences, error: preferenceError }, { data: balances, error: balanceError }] = await Promise.all([
     supabase.from("profiles").select("display_name").maybeSingle(),
     supabase.from("financial_accounts").select("id,name,currency").eq("workspace_id", workspaceId).order("name"),
     supabase.from("financial_categories").select("id,name,category_type").eq("workspace_id", workspaceId).order("name"),
     supabase.from("workspaces").select("timezone").eq("id", workspaceId).maybeSingle(),
-    supabase.from("user_preferences").select("timezone").maybeSingle(),
+    supabase.from("user_preferences").select("timezone,currency").maybeSingle(),
+    supabase.from("financial_account_balances").select("account_id,balance_minor").eq("workspace_id",workspaceId),
   ]);
   const timezone = preferences?.timezone ?? workspace?.timezone ?? "Africa/Lagos";
   const today = localDateInTimezone(timezone);
+  const defaultCurrency = (preferences?.currency ?? "NGN").trim();
   const query = (params.q ?? "").trim().replace(/[^a-zA-Z0-9\s-]/g, " ").replace(/\s+/g, " ").slice(0, 80);
   const typeFilter: "income" | "expense" | "transfer" | "" = ["income", "expense", "transfer"].includes(params.type ?? "") ? params.type as "income" | "expense" | "transfer" : "";
   const accountFilter = params.account && /^[0-9a-f-]{36}$/i.test(params.account) ? params.account : "";
@@ -50,7 +54,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     supabase.from("financial_transactions").select("id,reversal_of_id").eq("workspace_id", workspaceId).in("reversal_of_id", transactionIds),
     supabase.from("savings_contributions").select("transaction_id").eq("workspace_id", workspaceId).in("transaction_id", transactionIds),
   ]) : [{ data: [], error: null }, { data: [], error: null }];
-  const errors = Boolean(profileError || accountError || categoryError || workspaceError || preferenceError || transactionResult.error || reversalError || savingsError);
+  const errors = Boolean(profileError || accountError || categoryError || workspaceError || preferenceError || balanceError || transactionResult.error || reversalError || savingsError);
   const accountById = new Map((accounts ?? []).map((item) => [item.id, item]));
   const categoryById = new Map((categories ?? []).map((item) => [item.id, item]));
   const reversedIds = new Set((reversals ?? []).map((item) => item.reversal_of_id).filter((id): id is string => Boolean(id)));
@@ -67,6 +71,11 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const pageHref = (nextPage: number) => `/finance/transactions?${filterString ? `${filterString}&` : ""}page=${nextPage}`;
   const errorMessages: Record<string, string> = {
     invalid: "The transaction details were incomplete. Refresh and try again.",
+    "transaction-details": "Check the transaction details and try again.",
+    "transaction-amount": "Enter a valid amount for the selected account currency.",
+    "account-select": "Choose an active account from your workspace.",
+    category: "Choose a category for this income or expense.",
+    "transaction-save": "We couldn’t save that transaction. Check the amount, account and category.",
     reverse: "The transaction could not be reversed. Linked debt and savings transactions need to be corrected in their own records.",
   };
 
@@ -74,8 +83,20 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     <WorkspaceHeader displayName={profile?.display_name}/>
     {errors && <DataLoadNotice className="mt-5"/>}
     {params.reversed && <p role="status" className="mt-5 rounded-xl border border-[#dce9dc] bg-[#f2f8f1] px-4 py-3 text-[14px] text-[#426743]">A reversing ledger transaction was recorded. The original remains in your history.</p>}
+    {params["account-created"]&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Account created. You can now record activity against it.</p>}
     {params.error && <p role="alert" className="mt-5 rounded-xl border border-[#efdbd5] bg-[#fff5f2] px-4 py-3 text-[14px] text-[#8a382e]">{errorMessages[params.error] ?? errorMessages.reverse}</p>}
-    <section className="mt-9 flex flex-wrap items-end justify-between gap-4"><div><p className="text-[12px] font-semibold uppercase tracking-[.19em] text-[#8b7137]">Your financial history</p><h1 className="mt-2 font-serif text-[34px] font-normal tracking-[-.04em] text-[var(--forest)] sm:text-[40px]">Transactions</h1><p className="mt-2 text-[15px] text-[var(--muted)]">Corrections are recorded as reversals so the original ledger stays intact.</p></div><Link href="/finance" className="rounded-lg border border-[var(--line)] bg-[var(--paper)] px-4 py-2.5 text-[13px] font-medium text-[var(--forest)]">Finance overview</Link></section>
+    <section className="mt-9"><p className="text-[12px] font-semibold uppercase tracking-[.19em] text-[#8b7137]">Record it while it’s fresh</p><h1 className="mt-2 font-serif text-[34px] font-normal tracking-[-.04em] text-[var(--forest)] sm:text-[40px]">Transactions</h1><p className="mt-2 text-[15px] text-[var(--muted)]">Add income and expenses quickly. Savings movements are recorded from Savings as transfers.</p></section>
+    <FinanceNavigation current="/finance/transactions"/>
+    {params["recorded"]&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Transaction saved. Finance summaries and budgets are updated.</p>}
+    {params["category-created"]&&<p role="status" className="mt-4 rounded-xl bg-[#eaf3e8] px-4 py-3 text-sm text-[#355c3b]">Custom category added.</p>}
+    {(params.error==="category-details"||params.error==="category-save")&&<p role="alert" className="mt-4 rounded-xl bg-[#fff0e8] px-4 py-3 text-sm text-[#9a5437]">Category could not be saved. Check the name and try a different one if it already exists.</p>}
+
+    <div className="mt-5 grid items-start gap-4 lg:grid-cols-[1.1fr_.9fr]">
+      <section className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><h2 className="font-serif text-2xl text-[var(--forest)]">Add income or expense</h2>{accounts?.length&&categories?.length?<form action={recordFinancialTransactionAction} className="mt-4 grid gap-3 sm:grid-cols-2"><input type="hidden" name="requestKey" value={randomUUID()}/><label className="text-sm font-medium">Type<select name="transactionType" className="form-input"><option value="expense">Expense</option><option value="income">Income</option></select></label><label className="text-sm font-medium">Category<select name="categoryId" className="form-input" required><option value="">Choose category</option>{categories.map((category)=><option key={category.id} value={category.id}>{category.name} · {category.category_type}</option>)}</select></label><label className="text-sm font-medium">Amount<input name="amount" type="number" min="0.01" step="any" className="form-input" placeholder="0.00" required/></label><label className="text-sm font-medium">Date<input name="occurredOn" type="date" defaultValue={today} className="form-input" required/></label><label className="text-sm font-medium sm:col-span-2">Account<select name="sourceAccountId" className="form-input" required>{accounts.map((account)=><option key={account.id} value={account.id}>{account.name} · {account.currency.trim()}</option>)}</select></label><label className="text-sm font-medium sm:col-span-2">Description<input name="description" minLength={2} maxLength={160} className="form-input" placeholder="What was this for?" required/></label><button className="min-h-11 rounded-xl bg-[var(--forest)] px-4 text-sm font-semibold text-white sm:col-span-2">Save transaction</button></form>:<p className="mt-3 text-sm text-[var(--muted)]">Add an account and a category to start recording money activity.</p>}</section>
+      <div className="space-y-4"><details className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5"><summary className="cursor-pointer font-serif text-xl text-[var(--forest)]">Add an account</summary><p className="mt-2 text-sm text-[var(--muted)]">Use the opening balance from the day you start tracking.</p><form action={createFinancialAccountAction} className="mt-3 space-y-3"><label className="text-sm font-medium">Account name<input name="name" minLength={2} maxLength={80} className="form-input" placeholder="Main bank account" required/></label><label className="text-sm font-medium">Account type<select name="accountType" className="form-input"><option value="bank">Bank</option><option value="cash">Cash</option><option value="mobile_wallet">Mobile wallet</option><option value="savings">Savings</option><option value="other">Other</option></select></label><div className="grid grid-cols-2 gap-3"><label className="text-sm font-medium">Currency<input name="currency" defaultValue={defaultCurrency} pattern="[A-Za-z]{3}" maxLength={3} className="form-input uppercase" required/></label><label className="text-sm font-medium">Opening balance<input name="openingBalance" type="number" min="0" step="any" defaultValue="0" className="form-input" required/></label></div><button className="min-h-11 w-full rounded-xl border border-[var(--line)] text-sm font-semibold text-[var(--forest)]">Save account</button></form></details>
+        <details className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5"><summary className="cursor-pointer font-serif text-xl text-[var(--forest)]">Create a category</summary><p className="mt-2 text-sm text-[var(--muted)]">Make your income or expense labels fit the way you manage money.</p><form action={createFinancialCategoryAction} className="mt-3 space-y-3"><label className="text-sm font-medium">Category name<input name="name" minLength={2} maxLength={60} className="form-input" placeholder="Transport" required/></label><label className="text-sm font-medium">Used for<select name="categoryType" className="form-input"><option value="expense">Expense</option><option value="income">Income</option></select></label><label className="text-sm font-medium">Color<input name="color" type="color" defaultValue="#65836a" className="form-input h-12 p-1"/></label><button className="min-h-11 w-full rounded-xl border border-[var(--line)] text-sm font-semibold text-[var(--forest)]">Add category</button></form></details></div>
+    </div>
+    {accounts&&accounts.length>0&&<section className="mt-4 rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5"><div><h2 className="font-serif text-xl text-[var(--forest)]">Your accounts</h2><p className="mt-1 text-xs text-[var(--muted)]">Balances are calculated from opening balances and signed ledger activity.</p></div><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{accounts.map((account)=><article key={account.id} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--background)] p-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-[var(--charcoal)]">{account.name}</p><p className="text-xs text-[var(--muted)]">{account.currency.trim()}</p></div><p className="shrink-0 text-sm font-semibold text-[var(--forest)]">{moneyFromMinor(Number(balances?.find((entry)=>entry.account_id===account.id)?.balance_minor??0),account.currency.trim())}</p></article>)}</div></section>}
 
     <form method="get" className="mt-6 grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-4 sm:grid-cols-2 xl:grid-cols-[1fr_140px_180px_145px_145px_auto] xl:items-end">
       <label className="block text-[12px] font-medium">Description<input name="q" defaultValue={query} maxLength={80} className="form-input" placeholder="Search transaction"/></label>

@@ -57,8 +57,8 @@ export type Database = {
         { id?: string; workspace_id: string; request_key: string; name: string; category_id: string; amount_minor: number; currency: string; period: "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "custom"; starts_on: string; ends_on?: string | null; is_active?: boolean; created_by: string }
       >;
       savings_goals: Table<
-        { id: string; workspace_id: string; request_key: string; title: string; description: string; target_amount_minor: number; currency: string; target_account_id: string; deadline: string | null; is_active: boolean; created_by: string; created_at: string; updated_at: string },
-        { id?: string; workspace_id: string; request_key: string; title: string; description?: string; target_amount_minor: number; currency: string; target_account_id: string; deadline?: string | null; is_active?: boolean; created_by: string }
+        { id: string; workspace_id: string; request_key: string; title: string; description: string; target_amount_minor: number; currency: string; target_account_id: string; deadline: string | null; contribution_frequency: "weekly" | "monthly"; is_active: boolean; created_by: string; created_at: string; updated_at: string },
+        { id?: string; workspace_id: string; request_key: string; title: string; description?: string; target_amount_minor: number; currency: string; target_account_id: string; deadline?: string | null; contribution_frequency?: "weekly" | "monthly"; is_active?: boolean; created_by: string }
       >;
       savings_contributions: Table<
         { id: string; workspace_id: string; goal_id: string; transaction_id: string; amount_minor: number; contributed_on: string; note: string; created_at: string },
@@ -97,8 +97,8 @@ export type Database = {
         { user_id: string; workspace_id: string; theme?: "light" | "dark" | "system"; currency?: string; timezone?: string; annual_plan_start_month?: number; notifications?: Json }
       >;
       notifications: Table<
-        { id: string; workspace_id: string; user_id: string; notification_type: "task_due" | "event_upcoming" | "system"; title: string; body: string; href: string; dedupe_key: string; scheduled_for: string; read_at: string | null; created_at: string },
-        { id?: string; workspace_id: string; user_id: string; notification_type: "task_due" | "event_upcoming" | "system"; title: string; body?: string; href?: string; dedupe_key: string; scheduled_for: string; read_at?: string | null }
+        { id: string; workspace_id: string; user_id: string; notification_type: "task_due" | "event_upcoming" | "system"; title: string; body: string; href: string; dedupe_key: string; scheduled_for: string; read_at: string | null; push_claimed_at: string | null; push_sent_at: string | null; created_at: string },
+        { id?: string; workspace_id: string; user_id: string; notification_type: "task_due" | "event_upcoming" | "system"; title: string; body?: string; href?: string; dedupe_key: string; scheduled_for: string; read_at?: string | null; push_claimed_at?: string | null; push_sent_at?: string | null }
       >;
       push_subscriptions: Table<
         { id: string; workspace_id: string; user_id: string; endpoint: string; p256dh: string; auth: string; expiration_time: number | null; created_at: string; updated_at: string },
@@ -142,7 +142,9 @@ export type Database = {
       financial_monthly_summary: { Args: { target_workspace: string; target_month: string; target_currency: string }; Returns: { total_income_minor: number; total_expense_minor: number }[] };
       create_budget: { Args: { target_workspace: string; request_key: string; target_name: string; target_category: string; target_amount_minor: number; target_currency: string; target_period: "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "custom"; target_starts_on: string; target_ends_on?: string | null }; Returns: string };
       budget_current_progress: { Args: { target_workspace: string; target_date: string }; Returns: { budget_id: string; name: string; category_id: string; category_name: string; amount_minor: number; currency: string; period: "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "custom"; period_starts_on: string; period_ends_on: string; spent_minor: number }[] };
+      financial_budget_progress: { Args: { target_workspace: string; target_start: string; target_end: string; target_currency: string }; Returns: { budget_id: string; budget_name: string; category_id: string; category_name: string; category_color: string; allocated_minor: number; spent_minor: number; currency: string }[] };
       create_savings_goal: { Args: { target_workspace: string; request_key: string; target_title: string; target_description: string; target_amount_minor: number; target_currency: string; target_account: string; target_deadline?: string | null }; Returns: string };
+      create_savings_goal_plan: { Args: { target_workspace: string; request_key: string; target_title: string; target_description: string; target_amount_minor: number; target_currency: string; target_account: string; target_deadline: string | null; target_frequency: "weekly" | "monthly" }; Returns: string };
       record_savings_contribution: { Args: { target_workspace: string; request_key: string; target_goal: string; source_account: string; target_amount_minor: number; target_contributed_on: string; target_note?: string }; Returns: string };
       create_debt: { Args: { target_workspace: string; request_key: string; target_name: string; target_counterparty: string; target_direction: "payable" | "receivable"; target_amount_minor: number; target_currency: string; target_interest_rate: number; target_starts_on: string; target_due_on: string | null; target_notes?: string }; Returns: string };
       record_debt_payment: { Args: { target_workspace: string; request_key: string; target_debt: string; source_account: string; target_principal_minor: number; target_interest_minor: number; target_interest_category: string | null; target_paid_on: string; target_note?: string }; Returns: string };

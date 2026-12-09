@@ -34,7 +34,6 @@ const sections = [
     label: "Money & insights",
     items: [
       { href: "/finance", label: "Finance", icon: CircleDollarSign },
-      { href: "/finance/transactions", label: "Transactions", icon: ChevronRight },
       { href: "/reports", label: "Reports", icon: BarChart3 },
     ],
   },
@@ -66,7 +65,7 @@ function NavigationLinks({ onNavigate }: { onNavigate?: () => void }) {
     {sections.map((section) => <div key={section.label}>
       <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[.17em] text-white/40">{section.label}</p>
       <div className="space-y-1">{section.items.map((item) => {
-        const active = pathname === item.href || (item.href !== "/dashboard" && item.href !== "/finance" && pathname.startsWith(`${item.href}/`));
+        const active = pathname === item.href || (item.href === "/finance" ? pathname.startsWith("/finance/") : item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
         const Icon = item.icon;
         return <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
           className={`group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d9f45b] ${active ? "bg-white text-[#222329] shadow-sm" : "text-white/70 hover:bg-white/8 hover:text-white"}`}>

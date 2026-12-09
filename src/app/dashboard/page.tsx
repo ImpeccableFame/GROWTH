@@ -70,7 +70,7 @@ export default async function DashboardPage() {
             <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-white/70">{plan?.vision_statement?.trim() || "Make space for the priorities that matter to you. Your plan and progress live here."}</p>
             {plan ? <p className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-[13px] font-medium text-white/85"><span className="size-2 rounded-full bg-[#d9f45b]"/>{plan.title}</p> : <p className="mt-6 inline-flex rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-[13px] text-white/85">{planError ? "Plan data unavailable" : "No active annual plan"}</p>}
           </div>
-          <aside className="relative z-10 mt-6 hidden rounded-2xl border border-white/10 bg-white/[.06] p-5 xl:mt-0 xl:flex xl:flex-col xl:justify-between">
+          <aside aria-label="Today at a glance" className="relative z-10 mt-6 flex flex-col rounded-2xl border border-white/10 bg-white/[.06] p-5 xl:mt-0 xl:justify-between">
             <p className="text-[11px] font-bold uppercase tracking-[.16em] text-white/45">Today at a glance</p>
             <div className="mt-5"><p className="font-sans text-[38px] font-bold tracking-[-.04em] text-white">{todayTaskResult.error ? "—" : todayTaskResult.count ?? 0}</p><p className="text-[13px] text-white/55">tasks due today</p></div>
             <div className="mt-5 border-t border-white/10 pt-4"><p className="text-[22px] font-bold text-[#c6b5f4]">{accountResult.error ? "—" : accountResult.count ?? 0}</p><p className="mt-0.5 text-[13px] text-white/55">active finance accounts</p></div>

@@ -12,8 +12,8 @@ function upcomingReminderWindow() {
   const now = new Date();
   return {
     now: now.toISOString(),
-    tasksThrough: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-    eventsThrough: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
+    tasksThrough: new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString(),
+    eventsThrough: new Date(now.getTime() + 26 * 60 * 60 * 1000).toISOString(),
   };
 }
 
@@ -27,8 +27,8 @@ export default async function NotificationsPage({ searchParams }: { searchParams
     supabase.from("calendar_events").select("id,title,starts_at").gt("starts_at", reminderWindow.now).lte("starts_at", reminderWindow.eventsThrough),
   ]);
   const reminderRows = [
-    ...(tasks ?? []).map((task) => ({ workspace_id: workspaceId, user_id: userId, notification_type: "task_due" as const, title: "Task due soon", body: `${task.title} is due within 24 hours.`, href: "/tasks", dedupe_key: `task:${task.id}:${task.due_at}`, scheduled_for: task.due_at! })),
-    ...(events ?? []).map((event) => ({ workspace_id: workspaceId, user_id: userId, notification_type: "event_upcoming" as const, title: "Calendar event soon", body: `${event.title} starts within an hour.`, href: "/calendar", dedupe_key: `event:${event.id}:${event.starts_at}`, scheduled_for: event.starts_at })),
+    ...(tasks ?? []).map((task) => ({ workspace_id: workspaceId, user_id: userId, notification_type: "task_due" as const, title: "Task due soon", body: `${task.title} is coming up in the next two days.`, href: "/tasks", dedupe_key: `task:${task.id}:${task.due_at}`, scheduled_for: task.due_at! })),
+    ...(events ?? []).map((event) => ({ workspace_id: workspaceId, user_id: userId, notification_type: "event_upcoming" as const, title: "Calendar event soon", body: `${event.title} is coming up within a day.`, href: "/calendar", dedupe_key: `event:${event.id}:${event.starts_at}`, scheduled_for: event.starts_at })),
   ];
   const { error: syncError } = reminderRows.length
     ? await supabase.from("notifications").upsert(reminderRows, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true })

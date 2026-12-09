@@ -33,7 +33,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Par
       <p className="text-xs leading-relaxed text-[var(--muted)]">Currency changes affect future forms and reports. Existing financial records keep their original currency.</p>
       <button className="min-h-11 rounded-xl bg-[var(--forest)] px-5 text-sm font-semibold text-white">Save preferences</button>
     </form>
-    <PushNotificationSettings/>
+    <PushNotificationSettings vapidConfigured={Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT)} deliveryConfigured={Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT && process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.CRON_SECRET)}/>
     <section className="mt-5 rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-7"><h2 className="font-serif text-2xl text-[var(--forest)]">Your data</h2><p className="mt-2 text-sm text-[var(--muted)]">Download a JSON copy of your workspace records and private journal and review entries.</p><Link href="/settings/export" className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-[var(--line)] px-4 text-sm font-medium text-[var(--forest)]">Download my data</Link></section>
   </div></main>;
 }

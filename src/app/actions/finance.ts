@@ -14,7 +14,7 @@ export async function createFinancialAccountAction(formData: FormData) {
     openingBalance: z.string().trim().min(1).max(30),
     institutionName: z.string().trim().max(100).default(""),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/finance?error=account-details");
+  if (!parsed.success) redirect("/finance/transactions?error=account-details");
 
   const currency = parsed.data.currency.toUpperCase();
   let openingBalanceMinor: number | null;
@@ -23,7 +23,7 @@ export async function createFinancialAccountAction(formData: FormData) {
   } catch {
     openingBalanceMinor = null;
   }
-  if (openingBalanceMinor === null) redirect("/finance?error=account-amount");
+  if (openingBalanceMinor === null) redirect("/finance/transactions?error=account-amount");
 
   const { supabase, workspaceId } = await requireWorkspaceContext();
   const { error } = await supabase.from("financial_accounts").insert({
@@ -34,10 +34,12 @@ export async function createFinancialAccountAction(formData: FormData) {
     opening_balance_minor: openingBalanceMinor,
     institution_name: parsed.data.institutionName || null,
   });
-  if (error) redirect("/finance?error=account-save");
+  if (error) redirect("/finance/transactions?error=account-save");
   revalidatePath("/finance");
+  revalidatePath("/finance/transactions");
+  revalidatePath("/finance/savings");
   revalidatePath("/dashboard");
-  redirect("/finance?account-created=1");
+  redirect("/finance/transactions?account-created=1");
 }
 
 export async function createBudgetAction(formData: FormData) {
@@ -51,14 +53,14 @@ export async function createBudgetAction(formData: FormData) {
     startsOn: z.iso.date(),
     endsOn: z.union([z.iso.date(), z.literal("")]).default(""),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/finance?error=budget-details");
+  if (!parsed.success) redirect("/finance/budgets?error=budget-details");
 
   const currency = parsed.data.currency.toUpperCase();
   let amountMinor: number | null;
   try { amountMinor = parseMinorUnits(parsed.data.amount, currency); } catch { amountMinor = null; }
-  if (amountMinor === null) redirect("/finance?error=budget-amount");
-  if (parsed.data.period === "custom" && !parsed.data.endsOn) redirect("/finance?error=budget-dates");
-  if (parsed.data.endsOn && parsed.data.endsOn < parsed.data.startsOn) redirect("/finance?error=budget-dates");
+  if (amountMinor === null) redirect("/finance/budgets?error=budget-amount");
+  if (parsed.data.period === "custom" && !parsed.data.endsOn) redirect("/finance/budgets?error=budget-dates");
+  if (parsed.data.endsOn && parsed.data.endsOn < parsed.data.startsOn) redirect("/finance/budgets?error=budget-dates");
 
   const { supabase, workspaceId } = await requireWorkspaceContext();
   const { error } = await supabase.rpc("create_budget", {
@@ -72,9 +74,10 @@ export async function createBudgetAction(formData: FormData) {
     target_starts_on: parsed.data.startsOn,
     target_ends_on: parsed.data.endsOn || null,
   });
-  if (error) redirect("/finance?error=budget-save");
+  if (error) redirect("/finance/budgets?error=budget-save");
   revalidatePath("/finance");
-  redirect("/finance?budget-created=1");
+  revalidatePath("/finance/budgets");
+  redirect("/finance/budgets?created=1");
 }
 
 export async function createSavingsGoalAction(formData: FormData) {
@@ -84,9 +87,10 @@ export async function createSavingsGoalAction(formData: FormData) {
     description: z.string().trim().max(2000).default(""),
     targetAmount: z.string().trim().min(1).max(30),
     targetAccount: z.uuid(),
-    deadline: z.union([z.iso.date(), z.literal("")]).default(""),
+    deadline: z.iso.date(),
+    contributionFrequency: z.enum(["weekly", "monthly"]).default("monthly"),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/finance?error=savings-details");
+  if (!parsed.success) redirect("/finance/savings?error=savings-details");
 
   const { supabase, workspaceId } = await requireWorkspaceContext();
   const { data: targetAccount } = await supabase.from("financial_accounts").select("currency")
@@ -97,7 +101,7 @@ export async function createSavingsGoalAction(formData: FormData) {
   try { targetAmountMinor = parseMinorUnits(parsed.data.targetAmount, currency); } catch { targetAmountMinor = null; }
   if (targetAmountMinor === null) redirect("/finance?error=savings-amount");
 
-  const { error } = await supabase.rpc("create_savings_goal", {
+  const { error } = await supabase.rpc("create_savings_goal_plan", {
     target_workspace: workspaceId,
     request_key: parsed.data.requestKey,
     target_title: parsed.data.title,
@@ -106,10 +110,12 @@ export async function createSavingsGoalAction(formData: FormData) {
     target_currency: currency,
     target_account: parsed.data.targetAccount,
     target_deadline: parsed.data.deadline || null,
+    target_frequency: parsed.data.contributionFrequency,
   });
-  if (error) redirect("/finance?error=savings-save");
+  if (error) redirect("/finance/savings?error=savings-save");
   revalidatePath("/finance");
-  redirect("/finance?savings-created=1");
+  revalidatePath("/finance/savings");
+  redirect("/finance/savings?created=1");
 }
 
 export async function recordSavingsContributionAction(formData: FormData) {
@@ -121,18 +127,18 @@ export async function recordSavingsContributionAction(formData: FormData) {
     contributedOn: z.iso.date(),
     note: z.string().trim().max(500).default(""),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/finance?error=contribution-details");
+  if (!parsed.success) redirect("/finance/savings?error=contribution-details");
 
   const { supabase, workspaceId } = await requireWorkspaceContext();
   const [{ data: goal }, { data: source }] = await Promise.all([
     supabase.from("savings_goals").select("currency,target_account_id").eq("id", parsed.data.goalId).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle(),
     supabase.from("financial_accounts").select("id").eq("id", parsed.data.sourceAccount).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle(),
   ]);
-  if (!goal || !source || goal.target_account_id === source.id) redirect("/finance?error=contribution-account");
+  if (!goal || !source || goal.target_account_id === source.id) redirect("/finance/savings?error=contribution-account");
 
   let amountMinor: number | null;
   try { amountMinor = parseMinorUnits(parsed.data.amount, goal.currency.trim()); } catch { amountMinor = null; }
-  if (amountMinor === null) redirect("/finance?error=contribution-amount");
+  if (amountMinor === null) redirect("/finance/savings?error=contribution-amount");
 
   const { error } = await supabase.rpc("record_savings_contribution", {
     target_workspace: workspaceId,
@@ -143,10 +149,37 @@ export async function recordSavingsContributionAction(formData: FormData) {
     target_contributed_on: parsed.data.contributedOn,
     target_note: parsed.data.note,
   });
-  if (error) redirect("/finance?error=contribution-save");
+  if (error) redirect("/finance/savings?error=contribution-save");
   revalidatePath("/finance");
+  revalidatePath("/finance/savings");
   revalidatePath("/dashboard");
-  redirect("/finance?contributed=1");
+  redirect("/finance/savings?contributed=1");
+}
+
+export async function createFinancialCategoryAction(formData: FormData) {
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(60),
+    categoryType: z.enum(["income", "expense"]),
+    color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#53785f"),
+  }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance/transactions?error=category-details");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { error } = await supabase.from("financial_categories").insert({
+    workspace_id: workspaceId,
+    category_type: parsed.data.categoryType,
+    name: parsed.data.name,
+    color: parsed.data.color,
+    icon: "circle",
+    display_order: 999,
+    is_default: false,
+    is_active: true,
+  });
+  if (error) redirect("/finance/transactions?error=category-save");
+  revalidatePath("/finance");
+  revalidatePath("/finance/transactions");
+  revalidatePath("/finance/budgets");
+  redirect("/finance/transactions?category-created=1");
 }
 
 export async function createDebtAction(formData: FormData) {
@@ -252,12 +285,12 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     notes: z.string().trim().max(2000).default(""),
     reference: z.string().trim().max(120).default(""),
   }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/finance?error=transaction-details");
+  if (!parsed.success) redirect("/finance/transactions?error=transaction-details");
 
   const { supabase, workspaceId } = await requireWorkspaceContext();
   const { data: sourceAccount } = await supabase.from("financial_accounts")
     .select("id,currency").eq("id", parsed.data.sourceAccountId).eq("workspace_id", workspaceId).eq("is_active", true).maybeSingle();
-  if (!sourceAccount) redirect("/finance?error=account-select");
+  if (!sourceAccount) redirect("/finance/transactions?error=account-select");
 
   let amountMinor: number | null;
   try {
@@ -265,13 +298,13 @@ export async function recordFinancialTransactionAction(formData: FormData) {
   } catch {
     amountMinor = null;
   }
-  if (amountMinor === null) redirect("/finance?error=transaction-amount");
+  if (amountMinor === null) redirect("/finance/transactions?error=transaction-amount");
 
   const transactionType = parsed.data.transactionType;
   const destinationAccountId = transactionType === "transfer" ? parsed.data.destinationAccountId || null : null;
   const categoryId = transactionType === "transfer" ? null : parsed.data.categoryId || null;
-  if (transactionType === "transfer" && !destinationAccountId) redirect("/finance?error=destination");
-  if (transactionType !== "transfer" && !categoryId) redirect("/finance?error=category");
+  if (transactionType === "transfer" && !destinationAccountId) redirect("/finance/transactions?error=destination");
+  if (transactionType !== "transfer" && !categoryId) redirect("/finance/transactions?error=category");
 
   const { error } = await supabase.rpc("record_financial_transaction", {
     target_workspace: workspaceId,
@@ -286,11 +319,14 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     target_notes: parsed.data.notes,
     target_reference: parsed.data.reference,
   });
-  if (error) redirect("/finance?error=transaction-save");
+  if (error) redirect("/finance/transactions?error=transaction-save");
 
   revalidatePath("/finance");
+  revalidatePath("/finance/transactions");
+  revalidatePath("/finance/budgets");
+  revalidatePath("/finance/savings");
   revalidatePath("/dashboard");
-  redirect("/finance?transaction-recorded=1");
+  redirect("/finance/transactions?recorded=1");
 }
 
 export async function reverseFinancialTransactionAction(formData: FormData) {

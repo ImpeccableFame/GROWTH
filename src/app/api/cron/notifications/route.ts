@@ -26,8 +26,10 @@ export async function GET(request: Request) {
   if (pushConfigured) setVapidDetails(vapidSubject!, vapidPublicKey!, vapidPrivateKey!);
   const supabase = createClient<Database>(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const now = new Date();
-  const taskCutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const eventCutoff = new Date(now.getTime() + 60 * 60 * 1000);
+  // Vercel Hobby runs a cron once daily; these windows cover the interval
+  // between runs and tolerate its schedule variance.
+  const taskCutoff = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+  const eventCutoff = new Date(now.getTime() + 26 * 60 * 60 * 1000);
   const [{ data: tasks, error: taskError }, { data: events, error: eventError }] = await Promise.all([
     supabase.from("tasks").select("id,workspace_id,title,due_at").in("status", ["todo", "in_progress"]).not("due_at", "is", null).gt("due_at", now.toISOString()).lte("due_at", taskCutoff.toISOString()),
     supabase.from("calendar_events").select("id,workspace_id,title,starts_at").gt("starts_at", now.toISOString()).lte("starts_at", eventCutoff.toISOString()),
@@ -35,8 +37,8 @@ export async function GET(request: Request) {
   if (taskError || eventError) return Response.json({ error: "Could not find upcoming reminders." }, { status: 500 });
 
   const candidateReminders = [
-    ...(tasks ?? []).map((task) => ({ workspace_id: task.workspace_id, notification_type: "task_due" as const, title: "Task due soon", body: `${task.title} is due within 24 hours.`, href: "/tasks", dedupe_key: `task:${task.id}:${task.due_at}`, scheduled_for: task.due_at! })),
-    ...(events ?? []).map((event) => ({ workspace_id: event.workspace_id, notification_type: "event_upcoming" as const, title: "Calendar event soon", body: `${event.title} starts within an hour.`, href: "/calendar", dedupe_key: `event:${event.id}:${event.starts_at}`, scheduled_for: event.starts_at })),
+    ...(tasks ?? []).map((task) => ({ workspace_id: task.workspace_id, notification_type: "task_due" as const, title: "Task due soon", body: `${task.title} is coming up in the next two days.`, href: "/tasks", dedupe_key: `task:${task.id}:${task.due_at}`, scheduled_for: task.due_at! })),
+    ...(events ?? []).map((event) => ({ workspace_id: event.workspace_id, notification_type: "event_upcoming" as const, title: "Calendar event soon", body: `${event.title} is coming up within a day.`, href: "/calendar", dedupe_key: `event:${event.id}:${event.starts_at}`, scheduled_for: event.starts_at })),
   ];
   const workspaceIds = [...new Set(candidateReminders.map((item) => item.workspace_id))];
   if (!workspaceIds.length) return Response.json({ created: 0, pushed: 0 });
@@ -48,14 +50,30 @@ export async function GET(request: Request) {
   if (!notificationRows.length) return Response.json({ created: 0, pushed: 0 });
   const { data: createdNotifications, error: insertError } = await supabase.from("notifications").upsert(notificationRows, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }).select("id,user_id,notification_type,title,body,href,dedupe_key");
   if (insertError) return Response.json({ error: "Could not save reminders." }, { status: 500 });
-  const recipientIds = [...new Set((createdNotifications ?? []).map((item) => item.user_id))];
-  if (!recipientIds.length) return Response.json({ created: 0, pushed: 0 });
   if (!pushConfigured) return Response.json({ created: createdNotifications?.length ?? 0, pushed: 0 });
-  const { data: subscriptions, error: subscriptionError } = await supabase.from("push_subscriptions").select("id,user_id,endpoint,p256dh,auth").in("user_id", recipientIds);
+  const recipientIds = [...new Set((members ?? []).map((member) => member.user_id))];
+  const dedupeKeys = [...new Set(candidateReminders.map((item) => item.dedupe_key))];
+  if (!recipientIds.length || !dedupeKeys.length) return Response.json({ created: createdNotifications?.length ?? 0, pushed: 0 });
+  const [{ data: pendingRows, error: pendingError }, { data: subscriptions, error: subscriptionError }] = await Promise.all([
+    supabase.from("notifications").select("id,user_id,notification_type,title,body,href,dedupe_key")
+      .in("user_id", recipientIds).in("dedupe_key", dedupeKeys).is("push_sent_at", null),
+    supabase.from("push_subscriptions").select("id,user_id,endpoint,p256dh,auth").in("user_id", recipientIds),
+  ]);
+  if (pendingError) return Response.json({ error: "Could not load pending device reminders." }, { status: 500 });
   if (subscriptionError) return Response.json({ error: "Could not load push devices." }, { status: 500 });
-  const notificationsByUser = new Map<string, typeof createdNotifications>();
-  for (const notification of createdNotifications ?? []) notificationsByUser.set(notification.user_id, [...(notificationsByUser.get(notification.user_id) ?? []), notification]);
-
+  const userIdsWithDevices = [...new Set((subscriptions ?? []).map((item) => item.user_id))];
+  if (!userIdsWithDevices.length || !pendingRows?.length) return Response.json({ created: createdNotifications?.length ?? 0, pushed: 0 });
+  const staleClaim = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+  const pendingIds = pendingRows.filter((item) => userIdsWithDevices.includes(item.user_id)).map((item) => item.id);
+  if (!pendingIds.length) return Response.json({ created: createdNotifications?.length ?? 0, pushed: 0 });
+  // An atomic update claims each row once; stale claims can be retried after a crashed invocation.
+  const { data: claimedRows, error: claimError } = await supabase.from("notifications")
+    .update({ push_claimed_at: now.toISOString() }).in("id", pendingIds).is("push_sent_at", null)
+    .or(`push_claimed_at.is.null,push_claimed_at.lt.${staleClaim}`)
+    .select("id,user_id,notification_type,title,body,href,dedupe_key");
+  if (claimError) return Response.json({ error: "Could not claim pending device reminders." }, { status: 500 });
+  const notificationsByUser = new Map<string, NonNullable<typeof claimedRows>>();
+  for (const notification of claimedRows ?? []) notificationsByUser.set(notification.user_id, [...(notificationsByUser.get(notification.user_id) ?? []), notification]);
   let pushed = 0;
   const expiredSubscriptions: string[] = [];
   await Promise.all((subscriptions ?? []).flatMap((subscription) => (notificationsByUser.get(subscription.user_id) ?? []).map(async (notification) => {
@@ -67,9 +85,11 @@ export async function GET(request: Request) {
         tag: notification.dedupe_key,
       }));
       pushed += 1;
+      await supabase.from("notifications").update({ push_sent_at: new Date().toISOString(), push_claimed_at: null }).eq("id", notification.id);
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode;
       if (statusCode === 404 || statusCode === 410) expiredSubscriptions.push(subscription.id);
+      await supabase.from("notifications").update({ push_claimed_at: null }).eq("id", notification.id);
     }
   })));
   if (expiredSubscriptions.length) await supabase.from("push_subscriptions").delete().in("id", [...new Set(expiredSubscriptions)]);
