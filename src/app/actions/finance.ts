@@ -42,6 +42,26 @@ export async function createFinancialAccountAction(formData: FormData) {
   redirect("/finance/transactions?account-created=1");
 }
 
+export async function removeFinancialAccountAction(formData: FormData) {
+  const parsed = z.object({ accountId: z.uuid(), confirm: z.literal("yes") }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) redirect("/finance/transactions?error=account-remove-confirm");
+
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const { data: result, error } = await supabase.rpc("remove_financial_account", {
+    target_workspace: workspaceId,
+    target_account: parsed.data.accountId,
+  });
+  if (error) {
+    console.error("[finance] remove_financial_account failed", { code: error.code, message: error.message, details: error.details, hint: error.hint });
+    redirect("/finance/transactions?error=account-remove");
+  }
+  revalidatePath("/finance");
+  revalidatePath("/finance/transactions");
+  revalidatePath("/finance/savings");
+  revalidatePath("/dashboard");
+  redirect(`/finance/transactions?account-removed=${result === "deleted" ? "deleted" : "archived"}`);
+}
+
 export async function createBudgetAction(formData: FormData) {
   const parsed = z.object({
     requestKey: z.uuid(),
@@ -101,18 +121,27 @@ export async function createSavingsGoalAction(formData: FormData) {
   try { targetAmountMinor = parseMinorUnits(parsed.data.targetAmount, currency); } catch { targetAmountMinor = null; }
   if (targetAmountMinor === null) redirect("/finance?error=savings-amount");
 
-  const { error } = await supabase.rpc("create_savings_goal_plan", {
+  const { error } = await supabase.rpc("create_savings_plan_v2", {
     target_workspace: workspaceId,
     request_key: parsed.data.requestKey,
     target_title: parsed.data.title,
     target_description: parsed.data.description,
     target_amount_minor: targetAmountMinor,
-    target_currency: currency,
     target_account: parsed.data.targetAccount,
-    target_deadline: parsed.data.deadline || null,
+    target_deadline: parsed.data.deadline,
     target_frequency: parsed.data.contributionFrequency,
   });
-  if (error) redirect("/finance/savings?error=savings-save");
+  if (error) {
+    console.error("[finance] create_savings_plan_v2 failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    if (error.code === "PGRST202" || error.code === "42883") redirect("/finance/savings?error=savings-migration");
+    if (error.code === "42501") redirect("/finance/savings?error=savings-permission");
+    redirect("/finance/savings?error=savings-save");
+  }
   revalidatePath("/finance");
   revalidatePath("/finance/savings");
   redirect("/finance/savings?created=1");
@@ -306,7 +335,7 @@ export async function recordFinancialTransactionAction(formData: FormData) {
   if (transactionType === "transfer" && !destinationAccountId) redirect("/finance/transactions?error=destination");
   if (transactionType !== "transfer" && !categoryId) redirect("/finance/transactions?error=category");
 
-  const { error } = await supabase.rpc("record_financial_transaction", {
+  const { error } = await supabase.rpc("save_financial_transaction", {
     target_workspace: workspaceId,
     request_key: parsed.data.requestKey,
     target_type: transactionType,
@@ -320,12 +349,19 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     target_reference: parsed.data.reference,
   });
   if (error) {
-    console.error("[finance] record_financial_transaction failed", {
+    console.error("[finance] save_financial_transaction failed", {
       code: error.code,
       message: error.message,
       details: error.details,
       hint: error.hint,
     });
+    if (error.code === "PGRST202" || error.code === "42883") {
+      redirect("/finance/transactions?error=finance-migration");
+    }
+    if (error.code === "42501") redirect("/finance/transactions?error=finance-permission");
+    if (error.message.toLowerCase().includes("category")) redirect("/finance/transactions?error=finance-category");
+    if (error.message.toLowerCase().includes("account")) redirect("/finance/transactions?error=finance-account");
+    if (error.message.toLowerCase().includes("amount")) redirect("/finance/transactions?error=finance-amount");
     redirect("/finance/transactions?error=transaction-save");
   }
 

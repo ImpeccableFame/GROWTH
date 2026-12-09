@@ -137,6 +137,9 @@ export type Database = {
     };
     Functions: {
       ensure_workspace: { Args: Record<never, never>; Returns: string };
+      remove_financial_account: { Args: { target_workspace: string; target_account: string }; Returns: string };
+      save_financial_transaction: { Args: { target_workspace: string; request_key: string; target_type: string; source_account: string; target_amount_minor: number; target_category: string | null; target_destination: string | null; target_occurred_on: string; target_description: string; target_notes?: string; target_reference?: string }; Returns: string };
+      create_savings_plan_v2: { Args: { target_workspace: string; request_key: string; target_title: string; target_description: string; target_amount_minor: number; target_account: string; target_deadline: string; target_frequency: string }; Returns: string };
       create_custom_pillar: { Args: { target_annual_plan: string; target_short_code: string; target_name: string; target_description?: string; target_icon?: string; target_color?: string }; Returns: string };
       record_financial_transaction: { Args: { target_workspace: string; request_key: string; target_type: "income" | "expense" | "transfer"; source_account: string; target_amount_minor: number; target_category: string | null; target_destination: string | null; target_occurred_on: string; target_description: string; target_notes?: string; target_reference?: string }; Returns: string };
       financial_monthly_summary: { Args: { target_workspace: string; target_month: string; target_currency: string }; Returns: { total_income_minor: number; total_expense_minor: number }[] };
