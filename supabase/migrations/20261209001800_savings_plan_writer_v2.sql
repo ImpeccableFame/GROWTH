@@ -16,13 +16,14 @@ set search_path = ''
 as $$
 declare
   current_user_id uuid := (select auth.uid());
+  request_key_value uuid := request_key;
   account_currency char(3);
   created_goal uuid;
 begin
   if current_user_id is null or not public.is_workspace_member(target_workspace) then
     raise exception 'Workspace access is required';
   end if;
-  if request_key is null or length(btrim(coalesce(target_title,''))) not between 2 and 120
+  if request_key_value is null or length(btrim(coalesce(target_title,''))) not between 2 and 120
     or length(coalesce(target_description,'')) > 2000
     or target_amount_minor is null or target_amount_minor < 1 or target_amount_minor > 9007199254740991
     or target_deadline is null then
@@ -42,13 +43,13 @@ begin
     workspace_id,request_key,title,description,target_amount_minor,currency,
     target_account_id,deadline,contribution_frequency,created_by
   ) values (
-    target_workspace,request_key,btrim(target_title),coalesce(target_description,''),
+    target_workspace,request_key_value,btrim(target_title),coalesce(target_description,''),
     target_amount_minor,account_currency,target_account,target_deadline,target_frequency,current_user_id
   ) on conflict(workspace_id,request_key) do nothing returning id into created_goal;
 
   if created_goal is null then
     select g.id into created_goal from public.savings_goals g
-    where g.workspace_id = target_workspace and g.request_key = request_key;
+    where g.workspace_id = target_workspace and g.request_key = request_key_value;
   end if;
   return created_goal;
 end;

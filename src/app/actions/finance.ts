@@ -121,9 +121,9 @@ export async function createSavingsGoalAction(formData: FormData) {
   try { targetAmountMinor = parseMinorUnits(parsed.data.targetAmount, currency); } catch { targetAmountMinor = null; }
   if (targetAmountMinor === null) redirect("/finance?error=savings-amount");
 
-  const { error } = await supabase.rpc("create_savings_plan_v2", {
+  const { error } = await supabase.rpc("create_savings_plan_v3", {
     target_workspace: workspaceId,
-    request_key: parsed.data.requestKey,
+    request_token: parsed.data.requestKey,
     target_title: parsed.data.title,
     target_description: parsed.data.description,
     target_amount_minor: targetAmountMinor,
@@ -132,7 +132,7 @@ export async function createSavingsGoalAction(formData: FormData) {
     target_frequency: parsed.data.contributionFrequency,
   });
   if (error) {
-    console.error("[finance] create_savings_plan_v2 failed", {
+    console.error("[finance] create_savings_plan_v3 failed", {
       code: error.code,
       message: error.message,
       details: error.details,
@@ -169,16 +169,19 @@ export async function recordSavingsContributionAction(formData: FormData) {
   try { amountMinor = parseMinorUnits(parsed.data.amount, goal.currency.trim()); } catch { amountMinor = null; }
   if (amountMinor === null) redirect("/finance/savings?error=contribution-amount");
 
-  const { error } = await supabase.rpc("record_savings_contribution", {
+  const { error } = await supabase.rpc("record_savings_contribution_v2", {
     target_workspace: workspaceId,
-    request_key: parsed.data.requestKey,
+    request_token: parsed.data.requestKey,
     target_goal: parsed.data.goalId,
     source_account: parsed.data.sourceAccount,
     target_amount_minor: amountMinor,
     target_contributed_on: parsed.data.contributedOn,
     target_note: parsed.data.note,
   });
-  if (error) redirect("/finance/savings?error=contribution-save");
+  if (error) {
+    console.error("[finance] record_savings_contribution_v2 failed", { code: error.code, message: error.message, details: error.details, hint: error.hint });
+    redirect(`/finance/savings?error=contribution-save&code=${encodeURIComponent(error.code || "unknown")}`);
+  }
   revalidatePath("/finance");
   revalidatePath("/finance/savings");
   revalidatePath("/dashboard");
@@ -335,9 +338,9 @@ export async function recordFinancialTransactionAction(formData: FormData) {
   if (transactionType === "transfer" && !destinationAccountId) redirect("/finance/transactions?error=destination");
   if (transactionType !== "transfer" && !categoryId) redirect("/finance/transactions?error=category");
 
-  const { error } = await supabase.rpc("save_financial_transaction", {
+  const { error } = await supabase.rpc("save_financial_transaction_v3", {
     target_workspace: workspaceId,
-    request_key: parsed.data.requestKey,
+    request_token: parsed.data.requestKey,
     target_type: transactionType,
     source_account: parsed.data.sourceAccountId,
     target_amount_minor: amountMinor,
@@ -349,7 +352,7 @@ export async function recordFinancialTransactionAction(formData: FormData) {
     target_reference: parsed.data.reference,
   });
   if (error) {
-    console.error("[finance] save_financial_transaction failed", {
+    console.error("[finance] save_financial_transaction_v3 failed", {
       code: error.code,
       message: error.message,
       details: error.details,

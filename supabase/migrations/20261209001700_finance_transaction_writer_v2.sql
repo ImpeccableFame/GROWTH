@@ -21,6 +21,7 @@ set search_path = ''
 as $$
 declare
   current_user_id uuid := (select auth.uid());
+  request_key_value uuid := request_key;
   saved_id uuid;
   source_currency char(3);
   destination_currency char(3);
@@ -31,7 +32,7 @@ begin
   if current_user_id is null or not public.is_workspace_member(target_workspace) then
     raise exception 'Workspace access is required';
   end if;
-  if request_key is null then raise exception 'A request key is required'; end if;
+  if request_key_value is null then raise exception 'A request key is required'; end if;
   if target_type not in ('income','expense','transfer') then raise exception 'Choose income, expense, or transfer'; end if;
   if target_amount_minor is null or target_amount_minor < 1 or target_amount_minor > 9007199254740991 then
     raise exception 'Enter a valid positive amount';
@@ -42,7 +43,7 @@ begin
   end if;
 
   select t.id into saved_id from public.financial_transactions t
-  where t.workspace_id = target_workspace and t.request_key = request_key;
+  where t.workspace_id = target_workspace and t.request_key = request_key_value;
   if saved_id is not null then return saved_id; end if;
 
   perform a.id from public.financial_accounts a
@@ -81,14 +82,14 @@ begin
     workspace_id,request_key,transaction_type,source_account_id,destination_account_id,
     category_id,currency,amount_minor,occurred_on,description,notes,reference,created_by
   ) values (
-    target_workspace,request_key,target_type::public.financial_transaction_type,source_account,target_destination,
+    target_workspace,request_key_value,target_type::public.financial_transaction_type,source_account,target_destination,
     target_category,source_currency,target_amount_minor,target_occurred_on,btrim(target_description),
     coalesce(target_notes,''),coalesce(target_reference,''),current_user_id
   ) on conflict(workspace_id,request_key) do nothing returning id into saved_id;
 
   if saved_id is null then
     select t.id into saved_id from public.financial_transactions t
-    where t.workspace_id = target_workspace and t.request_key = request_key;
+      where t.workspace_id = target_workspace and t.request_key = request_key_value;
     return saved_id;
   end if;
 
