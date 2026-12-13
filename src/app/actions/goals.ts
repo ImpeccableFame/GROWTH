@@ -54,6 +54,34 @@ export async function createGoalAction(formData: FormData) {
   redirect("/goals?created=1");
 }
 
+export async function updateGoalAction(formData: FormData) {
+  const parsed = goalSchema.extend({ goalId: z.uuid() }).safeParse(formObject(formData));
+  if (!parsed.success) redirect("/goals?error=invalid");
+  const { supabase, workspaceId } = await requireWorkspaceContext();
+  const [{ data: existing }, { data: plan }, { data: pillar }] = await Promise.all([
+    supabase.from("goals").select("id").eq("id", parsed.data.goalId).eq("workspace_id", workspaceId).is("archived_at", null).maybeSingle(),
+    supabase.from("annual_plans").select("id").eq("id", parsed.data.annualPlanId).eq("workspace_id", workspaceId).maybeSingle(),
+    supabase.from("pillars").select("id,annual_plan_id").eq("id", parsed.data.pillarId).eq("workspace_id", workspaceId).maybeSingle(),
+  ]);
+  if (!existing) redirect("/goals?error=save");
+  if (!plan || !pillar || pillar.annual_plan_id !== plan.id) redirect("/goals?error=plan");
+  const targetValue = parsed.data.targetValue?.trim() ? Number(parsed.data.targetValue) : null;
+  if (parsed.data.measurementType === "numeric" && (targetValue === null || !Number.isFinite(targetValue) || targetValue <= 0)) redirect("/goals?error=target");
+  const { error } = await supabase.from("goals").update({
+    annual_plan_id: plan.id,
+    pillar_id: pillar.id,
+    title: parsed.data.title,
+    description: parsed.data.description,
+    measurement_type: parsed.data.measurementType,
+    target_value: parsed.data.measurementType === "numeric" ? targetValue : null,
+    measurement_unit: parsed.data.measurementUnit || null,
+    deadline: parsed.data.deadline || null,
+    priority: parsed.data.priority,
+  }).eq("id", existing.id).eq("workspace_id", workspaceId);
+  if (error) redirect("/goals?error=save");
+  redirect(`/goals/${existing.id}?edited=1`);
+}
+
 export async function updateGoalProgressAction(formData: FormData) {
   const parsed = z.object({
     goalId: z.uuid(),

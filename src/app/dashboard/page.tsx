@@ -25,6 +25,10 @@ export default async function DashboardPage() {
   let pillars: DashboardPillar[] = [];
   let goalCount = 0;
   let habitCount = 0;
+  let activeHabitIds: string[] = [];
+  let completedHabitToday = 0;
+  let completedHabitWeek = 0;
+  let habitLogError = false;
   let pillarError = false;
   let goalError = false;
   let habitError = false;
@@ -39,6 +43,7 @@ export default async function DashboardPage() {
     pillars = pillarResult.data ?? [];
     goalCount = goalResult.data?.length ?? 0;
     habitCount = habitResult.data?.length ?? 0;
+    activeHabitIds = (habitResult.data ?? []).map((habit) => habit.id);
     goalsByPillar = new Map((goalResult.data ?? []).map((goal) => [goal.pillar_id, (goalsByPillar.get(goal.pillar_id) ?? 0) + 1]));
     habitsByPillar = new Map((habitResult.data ?? []).map((habit) => [habit.pillar_id, (habitsByPillar.get(habit.pillar_id) ?? 0) + 1]));
     pillarError = Boolean(pillarResult.error);
@@ -46,6 +51,19 @@ export default async function DashboardPage() {
     habitError = Boolean(habitResult.error);
     dashboardErrors.push(pillarResult.error, goalResult.error, habitResult.error);
   }
+
+  if (activeHabitIds.length) {
+    const monday = new Date(`${today}T00:00:00Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const weekStart = monday.toISOString().slice(0, 10);
+    const { data: habitLogs, error: habitLogsError } = await supabase.from("habit_logs").select("habit_id,logged_for,completed")
+      .eq("workspace_id", workspaceId).in("habit_id", activeHabitIds).gte("logged_for", weekStart).lte("logged_for", today).eq("completed", true);
+    completedHabitToday = (habitLogs ?? []).filter((log) => log.logged_for === today).length;
+    completedHabitWeek = habitLogs?.length ?? 0;
+    habitLogError = Boolean(habitLogsError);
+    dashboardErrors.push(habitLogsError);
+  }
+  const habitStatsError = Boolean(habitLogError || habitError || planError);
 
   const [upNextResult, todayTaskResult, accountResult] = await Promise.all([
     supabase.from("tasks").select("id,title,status,due_at").eq("workspace_id", workspaceId).not("status", "in", "(completed,cancelled)").order("due_at", { ascending: true, nullsFirst: false }).limit(5),
@@ -73,7 +91,7 @@ export default async function DashboardPage() {
           <aside aria-label="Today at a glance" className="relative z-10 mt-6 flex flex-col rounded-2xl border border-white/10 bg-white/[.06] p-5 xl:mt-0 xl:justify-between">
             <p className="text-[11px] font-bold uppercase tracking-[.16em] text-white/45">Today at a glance</p>
             <div className="mt-5"><p className="font-sans text-[38px] font-bold tracking-[-.04em] text-white">{todayTaskResult.error ? "—" : todayTaskResult.count ?? 0}</p><p className="text-[13px] text-white/55">tasks due today</p></div>
-            <div className="mt-5 border-t border-white/10 pt-4"><p className="text-[22px] font-bold text-[#c6b5f4]">{accountResult.error ? "—" : accountResult.count ?? 0}</p><p className="mt-0.5 text-[13px] text-white/55">active finance accounts</p></div>
+            <div className="mt-5 border-t border-white/10 pt-4"><p className="text-[22px] font-bold text-[#c6b5f4]">{habitStatsError ? "—" : completedHabitToday}</p><p className="mt-0.5 text-[13px] text-white/55">habit check-ins today</p></div>
           </aside>
         </section>
 
@@ -91,6 +109,11 @@ export default async function DashboardPage() {
             <ArrowRight size={14} className="text-[var(--muted)]"/>
           </Link>)}
         </nav>
+
+        <section className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(250px,.7fr)]">
+          <article className="rounded-2xl border border-[var(--line)] bg-[var(--paper)] p-5 sm:p-6"><p className="text-[11px] font-bold uppercase tracking-[.17em] text-[var(--muted)]">Your week, in motion</p><h2 className="mt-2 font-serif text-[24px] text-[var(--forest)]">Small actions are adding up.</h2><p className="mt-2 text-[14px] leading-relaxed text-[var(--muted)]">{habitStatsError ? "Your habit activity could not be loaded just now." : `${completedHabitWeek} habit ${completedHabitWeek === 1 ? "check-in" : "check-ins"} recorded this week.`} Keep your rhythm visible, then choose one next step that feels manageable.</p><Link href="/habits" className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--forest)] px-4 text-[13px] font-semibold text-white">Review your habit progress <ArrowRight size={14}/></Link></article>
+          <article className="flex flex-col justify-between rounded-2xl border border-[#e6e2d8] bg-[#f2f0e8] p-5 sm:p-6"><div><p className="text-[11px] font-bold uppercase tracking-[.17em] text-[#8b7137]">A gentle reminder</p><h2 className="mt-2 font-serif text-[21px] text-[var(--forest)]">Progress doesn’t need to be perfect.</h2><p className="mt-2 text-[13px] leading-relaxed text-[var(--muted)]">One clear priority can make today feel lighter.</p></div><Link href="/tasks" className="mt-4 inline-flex min-h-10 items-center gap-2 text-[13px] font-semibold text-[var(--forest)]">Choose a next step <ArrowRight size={14}/></Link></article>
+        </section>
 
         <section className="mt-10">
           <div className="flex items-end justify-between gap-4"><div><p className="text-[12px] font-semibold uppercase tracking-[.2em] text-[var(--muted)]">Your framework</p><h2 className="mt-2 font-serif text-[25px] font-normal tracking-[-.03em] text-[var(--forest)]">The pillars in your plan.</h2></div><span className="hidden text-[13px] text-[var(--muted)] sm:block">{planError || pillarError ? "Pillars unavailable" : pillarResultCountText(pillars.length, plan?.year)}</span></div>
