@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, CalendarCheck, CheckCircle2, Landmark, Target, Waypoints } from "lucide-react";
+import { DashboardHero } from "@/components/dashboard-hero";
 import { WorkspaceHeader } from "@/components/workspace-header";
 import { addCalendarDays, getActiveAnnualPlan, greetingInTimezone, localDateInTimezone, localDateTimeToUtc, requireWorkspaceContext } from "@/lib/workspace-context";
 
@@ -80,20 +81,17 @@ export default async function DashboardPage() {
     <main className="min-h-screen bg-[var(--background)] px-5 py-7 sm:px-10 lg:px-14">
       <div className="mx-auto max-w-6xl">
         <WorkspaceHeader displayName={profile?.display_name}/>
-        <section className="relative mt-7 grid overflow-hidden rounded-[28px] bg-[#24252a] p-6 text-white shadow-[0_20px_55px_-38px_#25252a] sm:p-9 xl:grid-cols-[minmax(0,1fr)_260px] xl:gap-8">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-28 size-80 rounded-full bg-[#c6b5f4]/15 blur-3xl"/>
-          <div className="relative z-10 py-1">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-bold uppercase tracking-[.16em] text-white/55"><span>{dateLabel}</span><span className="text-[#d9f45b]">·</span><span>Your personal growth space</span></p>
-            <h1 className="mt-5 font-sans text-[36px] font-bold leading-[1.08] tracking-[-.045em] sm:text-[48px]">{greeting}, <span className="text-[#d9f45b]">{firstName}.</span></h1>
-            <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-white/70">{plan?.vision_statement?.trim() || "Make space for the priorities that matter to you. Your plan and progress live here."}</p>
-            {plan ? <p className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-[13px] font-medium text-white/85"><span className="size-2 rounded-full bg-[#d9f45b]"/>{plan.title}</p> : <p className="mt-6 inline-flex rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-[13px] text-white/85">{planError ? "Plan data unavailable" : "No active annual plan"}</p>}
-          </div>
-          <aside aria-label="Today at a glance" className="relative z-10 mt-6 flex flex-col rounded-2xl border border-white/10 bg-white/[.06] p-5 xl:mt-0 xl:justify-between">
-            <p className="text-[11px] font-bold uppercase tracking-[.16em] text-white/45">Today at a glance</p>
-            <div className="mt-5"><p className="font-sans text-[38px] font-bold tracking-[-.04em] text-white">{todayTaskResult.error ? "—" : todayTaskResult.count ?? 0}</p><p className="text-[13px] text-white/55">tasks due today</p></div>
-            <div className="mt-5 border-t border-white/10 pt-4"><p className="text-[22px] font-bold text-[#c6b5f4]">{habitStatsError ? "—" : completedHabitToday}</p><p className="mt-0.5 text-[13px] text-white/55">habit check-ins today</p></div>
-          </aside>
-        </section>
+        <DashboardHero
+          dateLabel={dateLabel}
+          greeting={greeting}
+          firstName={firstName}
+          planTitle={planError ? "Plan data unavailable" : plan?.title ?? null}
+          planVision={plan?.vision_statement ?? null}
+          tasksDueToday={todayTaskResult.error ? null : todayTaskResult.count ?? 0}
+          nextTaskTitle={upNextResult.error ? null : tasks[0]?.title ?? null}
+          completedHabitsToday={habitStatsError ? null : completedHabitToday}
+          activeHabits={habitStatsError ? null : habitCount}
+        />
 
         {dashboardErrors.some(Boolean) && <div role="alert" className="mt-5 rounded-xl border border-[#ead6c6] bg-[#fff8ef] px-4 py-3 text-[14px] leading-relaxed text-[#78552e]">Some dashboard data could not be loaded from Supabase. Counts below may be incomplete; refresh the page, and check the project migrations and connection if this continues.</div>}
 

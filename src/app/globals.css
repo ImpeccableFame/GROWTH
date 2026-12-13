@@ -175,7 +175,10 @@ button[data-pending="true"][aria-label]::after { position: absolute; inset: 3px;
 form[data-submitting="true"] button[type="submit"]:not([data-pending]),
 form[data-submitting="true"] button:not([type]):not([data-pending]) { pointer-events: none; opacity: .62; }
 @keyframes growth-spin { to { transform: rotate(360deg); } }
+.hero-message-in { animation: hero-message-in .35s ease-out; }
+@keyframes hero-message-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { button[data-pending="true"]::after { animation: none; border-top-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .hero-message-in { animation: none; } }
 
 @media (max-width: 767px) {
   body:has(.growth-mobile-bottom) main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
